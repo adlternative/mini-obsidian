@@ -9,13 +9,15 @@ const os = require('os');
 const { spawn } = require('child_process');
 const { Vault, discoverVault, core } = require('../lib/vault');
 const pluginLib = require('../lib/plugins');
+const migrate = require('../lib/migrate');
 const pkg = require('../package.json');
 
 const VERSION = pkg.version;
 const DEFAULT_PORT = Number(process.env.PORT) || 4321;
 
 const BOOLEAN = new Set(['json', 'help', 'version', 'long', 'meta', 'append', 'prepend', 'create', 'dryRun',
-  'force', 'regex', 'open', 'tree', 'count', 'orphansOnly', 'noLinkUpdate', 'quiet', 'raw', 'index']);
+  'force', 'regex', 'open', 'tree', 'count', 'orphansOnly', 'noLinkUpdate', 'quiet', 'raw', 'index',
+  'list', 'all', 'inPlace', 'noPlugins', 'noConfig', 'noGit', 'noOverwrite']);
 
 const SHORT = { v: 'vault', h: 'help', V: 'version', l: 'long', n: 'limit', j: 'json', f: 'force', p: 'port' };
 
@@ -438,6 +440,59 @@ function cmdPlugin(v, flags, positional) {
   fail('plugin: 未知子命令（ls | add | rm | enable | disable | data）');
 }
 
+// ---- migrate --------------------------------------------------------------
+async function cmdMigrate(flags, positional) {
+  if (flags.list || (!positional.length && !flags.all)) {
+    const vaults = migrate.findObsidianVaults();
+    if (flags.json) return out(JSON.stringify(vaults, null, 2));
+    if (!vaults.length) {
+      out('未在 Obsidian 配置中找到本地仓库');
+      out('用法: mo migrate <obsidian仓库路径> [--to <目标路径>] [--dry-run] [--open]');
+      return;
+    }
+    for (const v of vaults) {
+      const tag = [
+        `${v.notes} 笔记`,
+        v.plugins.length ? `${v.plugins.length} 插件(${v.enabledPlugins.length}启用)` : '无插件',
+        v.hasGit ? 'git' : '',
+        v.alreadyMigrated ? '已迁移' : '',
+      ].filter(Boolean).join(' · ');
+      out(`${v.name}\t${v.path}\t[${tag}]`);
+    }
+    out('\n一键迁移: mo migrate <路径>（原地写 .mini-obsidian，不动 .obsidian）或加 --to <新目录>');
+    return;
+  }
+
+  const targets = flags.all ? migrate.findObsidianVaults().map(v => v.path) : [positional[0]];
+  if (!targets.length) fail('migrate: 没有找到可迁移的仓库');
+  if (flags.all && flags.to) fail('migrate: --all 不能和 --to 同时使用');
+
+  const results = [];
+  for (const src of targets) {
+    const r = migrate.migrateFromObsidian(src, {
+      to: flags.to,
+      inPlace: flags.inPlace,
+      plugins: !flags.noPlugins,
+      config: !flags.noConfig,
+      copyGit: !flags.noGit,
+      overwrite: !flags.noOverwrite,
+      dryRun: flags.dryRun,
+    });
+    results.push(r);
+  }
+  if (flags.json) return out(JSON.stringify(results.length === 1 ? results[0] : results, null, 2));
+  for (const r of results) {
+    const prefix = r.dryRun ? '[预演] ' : '';
+    out(`${prefix}${r.mode === 'in-place' ? '原地迁移' : '复制迁移'}: ${r.src} → ${r.dest}`);
+    if (r.mode === 'copy') out(`  笔记 ${r.notesCopied} 篇, 其他文件 ${r.attachmentsCopied} 个`);
+    if (r.configMigrated) out(`  配置: theme=${r.config.theme || '默认'}${r.config.dailyFolder ? ', dailyFolder=' + r.config.dailyFolder : ''}`);
+    out(`  插件: 复制 ${r.pluginsCopied.length} 个, 启用 ${r.pluginsEnabled.length} 个${r.skippedPlugins.length ? `, 跳过 ${r.skippedPlugins.length} 个` : ''}`);
+  }
+  if (flags.open && !flags.dryRun && results.length === 1) {
+    await cmdOpen(new Vault(results[0].dest), flags, []);
+  }
+}
+
 // ---- help -----------------------------------------------------------------
 const HELP = `mo — Mini Obsidian CLI ${VERSION}
 
@@ -471,6 +526,11 @@ const HELP = `mo — Mini Obsidian CLI ${VERSION}
   plugin rm <id>                          删除
   plugin data <id> [--text=JSON]          读 / 写插件数据（data.json）
 
+迁移
+  migrate [--list]                          扫描本机 Obsidian 仓库
+  migrate <源目录> [--to=新目录] [--open]   一键迁移配置/插件（加 --to 复制全量笔记与 .git）
+  migrate --all                             原地迁移所有已发现的 Obsidian 仓库
+
 界面 / 其他
   serve [--port=4321]       启动 Web 界面
   open [笔记] [--port=4321] 启动服务并打开浏览器（支持 ?file= 定位）
@@ -491,6 +551,7 @@ const HELP = `mo — Mini Obsidian CLI ${VERSION}
   if (flags.help || cmd === 'help') return out(HELP);
   if (cmd === 'skill') return cmdSkill(flags, positional);
   if (cmd === 'init') return cmdInit(flags, positional);
+  if (cmd === 'migrate') return cmdMigrate(flags, positional).catch(e => fail(e.message));
 
   let vaultRoot;
   try { vaultRoot = discoverVault(flags.vault); } catch (e) { fail(e.message); }

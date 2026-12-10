@@ -6,9 +6,10 @@ const fs = require('fs');
 const path = require('path');
 const url = require('url');
 const plugins = require('./lib/plugins');
+const migrate = require('./lib/migrate');
 
 const PORT = process.env.PORT || 4321;
-const VAULT = path.resolve(process.argv[2] || path.join(__dirname, 'vault'));
+let VAULT = path.resolve(process.argv[2] || path.join(__dirname, 'vault'));
 const CONFIG_DIR = '.mini-obsidian'; // keep separate from real .obsidian
 fs.mkdirSync(VAULT, { recursive: true });
 
@@ -60,15 +61,27 @@ function readBody(req) {
 // ---- SSE file watching ----------------------------------------------------
 const clients = new Set();
 let watchTimer = null;
-try {
-  fs.watch(VAULT, { recursive: true }, (ev, filename) => {
-    if (!filename || filename.split(path.sep).some(s => s.startsWith('.'))) return;
-    clearTimeout(watchTimer);
-    watchTimer = setTimeout(() => {
-      for (const c of clients) c.write(`data: ${JSON.stringify({ event: ev, filename })}\n\n`);
-    }, 150);
-  });
-} catch (e) { console.error('watch unavailable:', e.message); }
+let watcher = null;
+function startWatch() {
+  if (watcher) { try { watcher.close(); } catch {} watcher = null; }
+  try {
+    watcher = fs.watch(VAULT, { recursive: true }, (ev, filename) => {
+      if (!filename || filename.split(path.sep).some(s => s.startsWith('.'))) return;
+      clearTimeout(watchTimer);
+      watchTimer = setTimeout(() => {
+        for (const c of clients) c.write(`data: ${JSON.stringify({ event: ev, filename })}\n\n`);
+      }, 150);
+    });
+  } catch (e) { console.error('watch unavailable:', e.message); }
+}
+function setVault(dir) {
+  const next = path.resolve(dir);
+  if (!fs.existsSync(next) || !fs.statSync(next).isDirectory()) throw new Error('vault folder does not exist: ' + dir);
+  VAULT = next;
+  startWatch();
+  for (const c of clients) c.write(`data: ${JSON.stringify({ event: 'vault-switch', vault: VAULT })}\n\n`);
+}
+startWatch();
 
 // ---- server ---------------------------------------------------------------
 const server = http.createServer(async (req, res) => {
@@ -158,7 +171,34 @@ const server = http.createServer(async (req, res) => {
         return send(res, 502, { error: e.message });
       }
     }
-    // static
+    // ---- Obsidian migration & vault switching -------------------------------
+    if (u.pathname === '/api/obsidian-vaults' && req.method === 'GET') {
+      return send(res, 200, { vaults: migrate.findObsidianVaults(), currentVault: VAULT, vaultName: path.basename(VAULT) });
+    }
+    if (u.pathname === '/api/vault' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!body.path) return send(res, 400, { error: 'path required' });
+      setVault(String(body.path));
+      return send(res, 200, { ok: true, vault: VAULT, vaultName: path.basename(VAULT) });
+    }
+    if (u.pathname === '/api/migrate' && req.method === 'POST') {
+      const body = await readBody(req);
+      const src = String(body.src || '').trim();
+      if (!src) return send(res, 400, { error: 'src required' });
+      const mode = body.mode || 'in-place';
+      const opts = mode === 'import'
+        ? { to: VAULT, overwrite: false }
+        : mode === 'copy'
+          ? { to: body.to ? String(body.to) : path.join(path.dirname(src), path.basename(src) + '-mini-obsidian'), overwrite: true }
+          : { inPlace: true };
+      const result = migrate.migrateFromObsidian(src, opts);
+      let switched = false;
+      if (mode !== 'import' && body.open !== false) {
+        setVault(result.dest);
+        switched = true;
+      }
+      return send(res, 200, { ok: true, result, currentVault: VAULT, switched });
+    }
     // static: shared lib (loaded by /index.html) and the UI bundle
     if (u.pathname.startsWith('/lib/')) {
       const libRoot = path.join(__dirname, 'lib');

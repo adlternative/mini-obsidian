@@ -47,6 +47,22 @@ PORT=8080 node server.js              # custom port
 On first launch against an empty folder, demo notes are seeded automatically.
 Settings are stored in `.mini-obsidian/` and will not overwrite `.obsidian/`.
 
+## Migrate from Obsidian (One-Click)
+
+Both the UI and CLI can migrate your existing Obsidian vaults non-destructively (never modifies or deletes `.obsidian/`):
+
+- **UI**: **Settings (gear icon) → 从 Obsidian 迁移** auto-discovers your local Obsidian vaults from Obsidian's registry, shows note/plugin/Git counts, and lets you either **migrate in-place & open** (writes `.mini-obsidian/`) or **import into the current vault**.
+- **CLI**:
+
+```bash
+mo migrate --list                          # discover all local Obsidian vaults
+mo migrate /path/to/obsidian-vault         # migrate config + plugins (+ data.json) in-place into .mini-obsidian/
+mo migrate /path/to/obsidian-vault --to ~/mini-notes --open   # copy notes, .git, config & plugins to a new folder
+mo migrate --all                           # migrate all discovered Obsidian vaults in-place
+```
+
+What gets migrated: theme (`appearance.json`), daily notes folder/format (`daily-notes.json`), community plugins + `data.json` + enabled list (`community-plugins.json`), and `.git/` (when copying to a new folder).
+
 ## CLI (`mo`)
 
 Operate directly on `.md` files on disk without starting a server:
@@ -159,6 +175,7 @@ bin/mo.js            CLI (`mo`)
 lib/core.js          Shared Markdown metadata parser + Obsidian link-resolution rules
 lib/vault.js         Disk vault operations (discover, read/write, rename + link rewrite)
 lib/plugins.js       Community plugin discovery, install/remove, data.json
+lib/migrate.js       One-click non-destructive migration from Obsidian vaults
 skill/SKILL.md       Agent skill definition
 examples/plugin-hello/  Minimal example Obsidian plugin
 public/              Frontend workspace (app.js, markdown.js, metadata.js, graph.js, plugin-api.js, plugins.js)

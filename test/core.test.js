@@ -135,3 +135,65 @@ test('plugins: only known plugin files are exposed', () => {
   assert.throws(() => pluginLib.resolvePluginFile(root, dir, '../../note.md'));
   assert.throws(() => pluginLib.resolvePluginFile(root, dir, 'secrets.env'));
 });
+
+// ---- Obsidian migration ----------------------------------------------------
+const migrate = require('../lib/migrate');
+
+function makeFakeObsidianVault(files, opts = {}) {
+  const root = tmpVault(files);
+  const obs = path.join(root, '.obsidian');
+  fs.mkdirSync(path.join(obs, 'plugins', 'my-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(obs, 'appearance.json'), JSON.stringify({ theme: opts.theme || 'moonstone' }));
+  fs.writeFileSync(path.join(obs, 'daily-notes.json'), JSON.stringify({ folder: opts.dailyFolder || 'Daily', format: 'YYYY-MM-DD' }));
+  fs.writeFileSync(path.join(obs, 'community-plugins.json'), JSON.stringify(['my-plugin']));
+  fs.writeFileSync(path.join(obs, 'plugins', 'my-plugin', 'manifest.json'), JSON.stringify({ id: 'my-plugin', name: 'My Plugin', version: '1.0.0' }));
+  fs.writeFileSync(path.join(obs, 'plugins', 'my-plugin', 'main.js'), 'module.exports = class extends require("obsidian").Plugin {}');
+  fs.writeFileSync(path.join(obs, 'plugins', 'my-plugin', 'data.json'), JSON.stringify({ key: 'kept' }));
+  if (opts.withGit) {
+    fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  }
+  return root;
+}
+
+test('migrate: in-place creates .mini-obsidian config & plugins without touching .obsidian', () => {
+  const src = makeFakeObsidianVault({ 'note.md': '# hi\n[[a]]' });
+  const res = migrate.migrateFromObsidian(src, { inPlace: true });
+  assert.strictEqual(res.mode, 'in-place');
+  assert.strictEqual(res.config.theme, 'light');
+  assert.strictEqual(res.config.dailyFolder, 'Daily');
+  assert.deepStrictEqual(res.pluginsCopied, ['my-plugin']);
+  assert.deepStrictEqual(res.pluginsEnabled, ['my-plugin']);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(src, '.mini-obsidian/plugins/my-plugin/data.json'), 'utf8')).key, 'kept');
+  assert.ok(fs.existsSync(path.join(src, '.obsidian/appearance.json'))); // untouched
+});
+
+test('migrate: copy mode copies notes, .git, config & plugins to a new directory', () => {
+  const src = makeFakeObsidianVault({ 'a.md': '# A', 'sub/b.md': '# B', 'pic.png': 'PNG' }, { theme: 'obsidian', withGit: true });
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'mo-migrated-'));
+  const res = migrate.migrateFromObsidian(src, { to: dest });
+  assert.strictEqual(res.mode, 'copy');
+  assert.strictEqual(res.notesCopied, 2);
+  assert.strictEqual(res.attachmentsCopied, 1);
+  assert.strictEqual(res.config.theme, 'dark');
+  assert.ok(fs.existsSync(path.join(dest, 'sub/b.md')));
+  assert.ok(fs.existsSync(path.join(dest, '.git/HEAD')));
+  assert.ok(!fs.existsSync(path.join(dest, '.obsidian')));
+  assert.ok(fs.existsSync(path.join(dest, '.mini-obsidian/plugins/my-plugin/main.js')));
+});
+
+test('migrate: cli `mo migrate` + `findObsidianVaults`', () => {
+  const src = makeFakeObsidianVault({ 'hello.md': '# hello' });
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mo-obs-cfg-'));
+  const cfgFile = path.join(cfgDir, 'obsidian.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ vaults: { abc: { path: src, ts: 123, open: true } } }));
+
+  const found = migrate.findObsidianVaults({ configPath: cfgFile });
+  assert.strictEqual(found.length, 1);
+  assert.strictEqual(found[0].notes, 1);
+  assert.deepStrictEqual(found[0].enabledPlugins, ['my-plugin']);
+
+  const out = JSON.parse(execFileSync(process.execPath, [BIN, 'migrate', src, '--json'], { encoding: 'utf8' }));
+  assert.strictEqual(out.mode, 'in-place');
+  assert.deepStrictEqual(out.pluginsEnabled, ['my-plugin']);
+});

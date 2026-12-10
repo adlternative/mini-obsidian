@@ -46,6 +46,22 @@ PORT=8080 node server.js              # 更换端口
 
 首次指向空文件夹会自动生成几篇中文演示笔记。配置保存在 `.mini-obsidian/`，不会碰 `.obsidian/`。
 
+## 一键从 Obsidian 迁移
+
+支持在界面和命令行中无损迁移现有 Obsidian 仓库（绝不修改或删除原 `.obsidian/`）：
+
+- **界面**：左下角齿轮 → **从 Obsidian 迁移**，自动扫描本机 Obsidian 已注册的仓库（显示笔记数、插件数、Git 状态），支持一键**迁移并打开**（原地生成 `.mini-obsidian/`）或**导入到当前仓库**。
+- **命令行**：
+
+```bash
+mo migrate --list                          # 自动发现本机 Obsidian 仓库
+mo migrate /path/to/obsidian-vault         # 原地迁移配置与插件（含 data.json）到 .mini-obsidian/
+mo migrate /path/to/obsidian-vault --to ~/mini-notes --open   # 复制全量笔记、.git、配置与插件到新目录
+mo migrate --all                           # 一键原地迁移所有已发现的 Obsidian 仓库
+```
+
+迁移内容：深浅主题（`appearance.json`）、日记目录与格式（`daily-notes.json`）、社区插件目录 + `data.json` + 启用列表（`community-plugins.json`），复制到新目录时默认保留 `.git/`。
+
 ## CLI（`mo`）
 
 直接读写磁盘上的 `.md` 文件，无需启动服务：
@@ -158,6 +174,7 @@ bin/mo.js            命令行工具 `mo`
 lib/core.js          共享 Markdown 元数据解析与 Obsidian 链接解析规则
 lib/vault.js         本地仓库读写、发现与重命名改链
 lib/plugins.js       社区插件扫描、安装/卸载、data.json 读写
+lib/migrate.js       Obsidian 一键无损迁移（配置、插件与数据、笔记与 .git）
 skill/SKILL.md       Agent Skill 说明
 examples/plugin-hello/  最小示例插件
 public/              前端界面与插件宿主（app.js, markdown.js, metadata.js, graph.js, plugin-api.js, plugins.js）

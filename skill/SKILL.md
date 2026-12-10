@@ -53,6 +53,7 @@ If `mo` is not on PATH: `alias mo='node /path/to/mini-obsidian/bin/mo.js'`
 | Stats | `mo info` |
 | UI | `mo open [note]` (starts server, opens browser at `?file=`), `mo serve --port=4321` |
 | Plugins | `mo plugin ls [-l]`, `mo plugin add <dir> [--enable]`, `mo plugin enable\|disable <id>`, `mo plugin rm <id>`, `mo plugin data <id> [--text=JSON]` |
+| Migrate | `mo migrate [--list]`, `mo migrate <src> [--to=dest] [--open]`, `mo migrate --all` |
 | Skill maintenance | `mo skill print`, `mo skill install [--target=pi\|claude\|agents\|all]` |
 
 Any command accepts `--json` for machine-readable output. Add `--help` for the full list.

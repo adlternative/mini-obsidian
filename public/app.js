@@ -491,6 +491,7 @@ $('btn-collapse-all').addEventListener('click', () => $('file-explorer').querySe
 const SETTINGS_TABS = [
   { id: 'community-plugins', name: '社区插件' },
   { id: 'plugin-status', name: '插件状态' },
+  { id: 'migrate', name: '从 Obsidian 迁移' },
   { id: 'about', name: '关于' },
 ];
 let settingsTab = 'community-plugins';
@@ -518,10 +519,77 @@ function renderSettings() {
       <p class="settings-note">Obsidian 的最小复刻：仓库就是一堆 Markdown 文件，双向链接 / 图谱 / 标签都由 resolvedLinks 表算出。</p>
       <p class="settings-note">插件目录：<code>.mini-obsidian/plugins/&lt;id&gt;/</code>（也会读取 <code>.obsidian/plugins</code>）。<br>
       安装：<code>mo plugin add &lt;插件目录&gt;</code>，或直接把插件文件夹拷进去后重载。</p>`;
+  } else if (settingsTab === 'migrate') {
+    renderMigrateTab(body);
   } else if (window.PluginHost) {
     PluginHost.renderTab(settingsTab, body);
   } else {
     body.innerHTML = '<div class="side-empty">插件系统未加载</div>';
+  }
+}
+
+async function runMigrateAction(src, mode, statusEl) {
+  statusEl.textContent = '正在迁移…';
+  try {
+    const r = await fetch('/api/migrate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ src, mode, open: mode !== 'import' }),
+    });
+    const data = await r.json();
+    if (!r.ok || data.error) throw new Error(data.error || '迁移失败');
+    const res = data.result;
+    const msg = `迁移完成：复制插件 ${res.pluginsCopied.length} 个（启用 ${res.pluginsEnabled.length} 个）` +
+      (res.mode === 'copy' ? `，笔记 ${res.notesCopied} 篇` : '，原 .obsidian 未改动');
+    statusEl.textContent = msg + '，即将刷新…';
+    setTimeout(() => location.reload(), 600);
+  } catch (e) {
+    statusEl.textContent = '迁移失败：' + e.message;
+  }
+}
+
+async function renderMigrateTab(body) {
+  body.innerHTML = `<h3 class="settings-h">从 Obsidian 一键迁移</h3>
+    <p class="settings-note">读取 <code>.obsidian/</code> 下的主题、日记、社区插件（含 <code>data.json</code>）与启用状态写入 <code>.mini-obsidian/</code>，不会修改或删除原 <code>.obsidian/</code>。</p>
+    <div id="migrate-manual" class="plugin-row">
+      <div class="plugin-info"><input id="migrate-path-input" type="text" placeholder="输入任意 Obsidian 仓库路径，例如 /Users/you/Documents/Vault" style="width:100%;box-sizing:border-box;padding:6px 8px;background:var(--background-secondary);border:var(--border-width) solid var(--background-modifier-border-hover);color:var(--text-normal);border-radius:var(--radius-s);"></div>
+      <div class="plugin-actions">
+        <button id="btn-migrate-open">迁移并打开</button>
+        <button id="btn-migrate-import">导入到当前仓库</button>
+      </div>
+    </div>
+    <div id="migrate-status" class="settings-note">正在扫描本机 Obsidian 仓库…</div>
+    <div id="migrate-list" class="plugin-list"></div>`;
+  const statusEl = body.querySelector('#migrate-status');
+  const listEl = body.querySelector('#migrate-list');
+  const input = body.querySelector('#migrate-path-input');
+  body.querySelector('#btn-migrate-open').addEventListener('click', () => input.value.trim() && runMigrateAction(input.value.trim(), 'in-place', statusEl));
+  body.querySelector('#btn-migrate-import').addEventListener('click', () => input.value.trim() && runMigrateAction(input.value.trim(), 'import', statusEl));
+  try {
+    const res = await fetch('/api/obsidian-vaults').then(r => r.json());
+    statusEl.textContent = `当前仓库：${res.currentVault || ''}。` + (res.vaults.length ? ` 检测到 ${res.vaults.length} 个 Obsidian 仓库：` : ' 未在 Obsidian 配置中找到仓库，可在上方手动填路径。');
+    for (const v of res.vaults) {
+      const row = document.createElement('div');
+      row.className = 'plugin-row';
+      row.innerHTML = `
+        <div class="plugin-info">
+          <div class="plugin-name">${esc(v.name)}
+            ${v.hasGit ? '<span class="plugin-badge ok">git</span>' : ''}
+            ${v.alreadyMigrated ? '<span class="plugin-badge ok">已迁移</span>' : ''}
+          </div>
+          <div class="plugin-meta">${esc(v.path)}</div>
+          <div class="plugin-desc">${v.notes} 篇笔记 · ${v.plugins.length} 个插件（${v.enabledPlugins.length} 个启用）${v.theme ? ' · 主题 ' + v.theme : ''}</div>
+        </div>
+        <div class="plugin-actions">
+          <button data-act="in-place">迁移并打开</button>
+          <button data-act="import">导入到当前</button>
+        </div>`;
+      row.querySelector('[data-act="in-place"]').addEventListener('click', () => runMigrateAction(v.path, 'in-place', statusEl));
+      row.querySelector('[data-act="import"]').addEventListener('click', () => runMigrateAction(v.path, 'import', statusEl));
+      listEl.appendChild(row);
+    }
+  } catch (e) {
+    statusEl.textContent = '扫描失败：' + e.message;
   }
 }
 
