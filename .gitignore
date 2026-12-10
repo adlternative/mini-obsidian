@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/icon.iconset/
+*.log
+vault/.obsidian/
+vault/.mini-obsidian/
+.DS_Store

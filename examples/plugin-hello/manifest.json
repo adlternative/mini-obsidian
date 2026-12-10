@@ -1,0 +1,9 @@
+{
+  "id": "hello-plugin",
+  "name": "Hello Plugin",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "description": "最小示例：Ribbon 图标、命令、Notice、设置面板、vault 读写",
+  "author": "Mini Obsidian",
+  "isDesktopOnly": false
+}

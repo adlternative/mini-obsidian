@@ -1,0 +1,26 @@
+{
+  "name": "mini-obsidian",
+  "version": "0.3.0",
+  "description": "Minimal Obsidian clone — Electron + zero-dep vault server",
+  "main": "electron-main.js",
+  "private": true,
+  "license": "MIT",
+  "author": "ZheNing Hu <adlternative@gmail.com>",
+  "repository": "https://github.com/adlternative/mini-obsidian",
+  "scripts": {
+    "start": "electron .",
+    "web": "node server.js",
+    "mo": "node bin/mo.js",
+    "test": "node --test test/*.test.js",
+    "package": "bash scripts/dist.sh",
+    "dist": "bash scripts/dist.sh"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^41.2.1"
+  },
+  "bin": {
+    "mo": "bin/mo.js",
+    "mini-obsidian": "bin/mo.js"
+  }
+}
