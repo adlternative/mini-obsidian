@@ -160,8 +160,8 @@ body.is-electron .tab { -webkit-app-region: no-drag; }
 #tag-pane { border-top: var(--border-width) solid var(--background-modifier-border); max-height: 30%; overflow-y: auto; padding: 8px 12px; font-size: var(--font-ui-smaller); flex-shrink: 0; }
 #tag-pane .tag-item { display: inline-block; margin: 2px 4px 2px 0; color: var(--text-accent); background: color-mix(in oklch, var(--interactive-accent) 10%, transparent); padding: .25em .65em; border-radius: 2em; cursor: pointer; font-size: var(--font-ui-smaller); }
 #tag-pane .tag-item:hover { background: color-mix(in oklch, var(--interactive-accent) 20%, transparent); }
-#search-panel { padding: 8px; flex-shrink: 0; }
-#search-results { max-height: 40vh; overflow-y: auto; margin-top: 6px; }
+#search-panel { flex: 1; overflow-y: auto; padding: 8px; }
+#search-results { margin-top: 6px; }
 .search-hit { padding: 4px 8px; border-radius: var(--radius-s); cursor: pointer; font-size: var(--font-ui-small); }
 .search-hit:hover { background: var(--background-modifier-hover); }
 .search-hit .path { color: var(--text-normal); }
